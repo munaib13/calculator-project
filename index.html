@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calc</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="A fast, offline calculator with scientific mode and history. Works on iPhone and Android.">
+<meta name="theme-color" content="#dfe3e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Calc">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#dfe3e6; --panel:#eef0f2; --text:#171a1d; --muted:#6b737a;
+  --num:#ffffff; --num-t:#171a1d; --fn:#c9cfd4; --fn-t:#171a1d;
+  --op:#2b3036; --op-t:#ffffff; --eq:#2f5bff; --eq-t:#ffffff; --sci:#d3d8dc;
+  --shadow:0 2px 0 rgba(0,0,0,.18);
+  box-sizing:border-box;
+  padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0);
+}
+:root[data-theme="dark"]{
+  --bg:#14171a; --panel:#1c2024; --text:#f1f3f4; --muted:#8a939b;
+  --num:#2a3036; --num-t:#f1f3f4; --fn:#3a4148; --fn-t:#f1f3f4;
+  --op:#e8ebed; --op-t:#14171a; --eq:#5b7fff; --eq-t:#0b0e12; --sci:#23282d;
+  --shadow:0 2px 0 rgba(0,0,0,.5);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171a; --panel:#1c2024; --text:#f1f3f4; --muted:#8a939b;
+    --num:#2a3036; --num-t:#f1f3f4; --fn:#3a4148; --fn-t:#f1f3f4;
+    --op:#e8ebed; --op-t:#14171a; --eq:#5b7fff; --eq-t:#0b0e12; --sci:#23282d;
+    --shadow:0 2px 0 rgba(0,0,0,.5);
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  display:flex;justify-content:center;overflow:hidden;
+  -webkit-user-select:none;user-select:none;
+}
+.app{width:100%;max-width:440px;height:100%;display:flex;flex-direction:column;padding:10px 12px 12px}
+.bar{display:flex;justify-content:space-between;align-items:center;height:40px}
+.bar button{
+  background:none;border:0;color:var(--muted);font:600 15px inherit;font-family:inherit;
+  padding:8px 10px;border-radius:10px;cursor:pointer
+}
+.bar button[aria-pressed="true"]{color:var(--text);background:var(--panel)}
+.bar .group{display:flex;gap:2px}
+.screen{
+  flex:1;min-height:110px;display:flex;flex-direction:column;justify-content:flex-end;
+  align-items:flex-end;padding:8px 8px 14px;overflow:hidden;position:relative
+}
+.expr{
+  font-size:22px;color:var(--muted);max-width:100%;overflow-x:auto;white-space:nowrap;
+  direction:rtl;text-align:left;min-height:28px;scrollbar-width:none
+}
+.expr::-webkit-scrollbar{display:none}
+.expr span{direction:ltr;unicode-bidi:plaintext}
+.result{
+  font-size:64px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  line-height:1.1;max-width:100%;white-space:nowrap
+}
+.result.err{color:#d6453d;font-size:36px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sci{display:none;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:10px}
+.app.sci-on .sci{display:grid}
+.k{
+  appearance:none;border:0;border-radius:20px;height:clamp(54px,9.2vh,74px);
+  font:500 26px inherit;font-family:inherit;cursor:pointer;box-shadow:var(--shadow);
+  background:var(--num);color:var(--num-t);transition:transform .06s,filter .06s
+}
+.k:active{transform:translateY(2px) scale(.98);filter:brightness(.92);box-shadow:none}
+.k.fn{background:var(--fn);color:var(--fn-t)}
+.k.op{background:var(--op);color:var(--op-t);font-size:30px}
+.k.eq{background:var(--eq);color:var(--eq-t);font-weight:600}
+.sci .k{height:clamp(40px,6vh,48px);font-size:17px;border-radius:14px;background:var(--sci);color:var(--text)}
+.k:focus-visible,.bar button:focus-visible{outline:3px solid var(--eq);outline-offset:2px}
+/* history drawer */
+.hist{
+  position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;justify-content:center;align-items:flex-end;z-index:10
+}
+.hist.open{display:flex}
+.sheet{
+  width:100%;max-width:440px;max-height:72%;background:var(--panel);border-radius:24px 24px 0 0;
+  padding:16px 16px calc(16px + env(safe-area-inset-bottom,0));display:flex;flex-direction:column;
+  animation:up .18s ease-out
+}
+@keyframes up{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+.sheet header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.sheet h2{margin:0;font-size:18px}
+.sheet header button{background:none;border:0;color:var(--eq);font:600 15px inherit;font-family:inherit;padding:6px 8px;cursor:pointer}
+.list{overflow:auto;-webkit-overflow-scrolling:touch}
+.item{
+  display:block;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid rgba(128,128,128,.2);
+  padding:12px 4px;color:var(--text);font-family:inherit;cursor:pointer
+}
+.item small{display:block;color:var(--muted);font-size:15px}
+.item b{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.empty{color:var(--muted);text-align:center;padding:28px 0}
+@media (prefers-reduced-motion:reduce){.k,.sheet{transition:none;animation:none}}
+@media (max-height:640px){.result{font-size:48px}.k{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="bar">
+    <div class="group">
+      <button id="sciBtn" aria-pressed="false" aria-label="Scientific mode">Sci</button>
+      <button id="degBtn" aria-label="Angle unit" hidden>DEG</button>
+    </div>
+    <div class="group">
+      <button id="voiceBtn" aria-label="Voice input">Voice</button>
+      <button id="toolsBtn" aria-label="Open tools">Tools</button>
+      <button id="histBtn" aria-label="Open history">History</button>
+    </div>
+  </div>
+
+  <div class="screen" aria-live="polite">
+    <div class="expr" id="expr"><span></span></div>
+    <div class="result" id="result">0</div>
+  </div>
+
+  <div class="sci" id="sci">
+    <button class="k" data-k="sin(">sin</button>
+    <button class="k" data-k="cos(">cos</button>
+    <button class="k" data-k="tan(">tan</button>
+    <button class="k" data-k="ln(">ln</button>
+    <button class="k" data-k="log(">log</button>
+    <button class="k" data-k="(">(</button>
+    <button class="k" data-k=")">)</button>
+    <button class="k" data-k="√(">√</button>
+    <button class="k" data-k="^">xʸ</button>
+    <button class="k" data-k="!">x!</button>
+    <button class="k" data-k="π">π</button>
+    <button class="k" data-k="e">e</button>
+    <button class="k" data-k="^2">x²</button>
+    <button class="k" data-k="1/(">1/x</button>
+    <button class="k" data-k="Ans">Ans</button>
+  </div>
+
+  <div class="keys">
+    <button class="k fn" data-k="AC">AC</button>
+    <button class="k fn" data-k="±">±</button>
+    <button class="k fn" data-k="%">%</button>
+    <button class="k op" data-k="÷">÷</button>
+
+    <button class="k" data-k="7">7</button>
+    <button class="k" data-k="8">8</button>
+    <button class="k" data-k="9">9</button>
+    <button class="k op" data-k="×">×</button>
+
+    <button class="k" data-k="4">4</button>
+    <button class="k" data-k="5">5</button>
+    <button class="k" data-k="6">6</button>
+    <button class="k op" data-k="−">−</button>
+
+    <button class="k" data-k="1">1</button>
+    <button class="k" data-k="2">2</button>
+    <button class="k" data-k="3">3</button>
+    <button class="k op" data-k="+">+</button>
+
+    <button class="k" data-k="⌫" aria-label="Delete">⌫</button>
+    <button class="k" data-k="0">0</button>
+    <button class="k" data-k=".">.</button>
+    <button class="k eq" data-k="=">=</button>
+  </div>
+</div>
+
+<div class="hist" id="hist">
+  <div class="sheet" role="dialog" aria-label="History">
+    <header><h2>History</h2><span><button id="clearHist">Clear</button><button id="closeHist">Done</button></span></header>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const exprEl = $("expr").firstElementChild, resEl = $("result"), app = $("app");
+  let expr = "", justDone = false, deg = true, ans = 0, history = [];
+
+  /* ---------- storage (safe) ---------- */
+  const store = {
+    get(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  history = store.get("calc.history", []);
+  deg = store.get("calc.deg", true);
+  const sciOn = store.get("calc.sci", false);
+  let theme = store.get("calc.theme", "auto");
+
+  /* ---------- evaluator (no eval) ---------- */
+  function evaluate(src){
+    let s = src.replace(/−/g,"-").replace(/×/g,"*").replace(/÷/g,"/").replace(/√/g,"sqrt")
+               .replace(/π/g,"pi").replace(/Ans/g,"(" + ans + ")");
+    // auto-close brackets
+    const open = (s.match(/\(/g)||[]).length - (s.match(/\)/g)||[]).length;
+    if (open > 0) s += ")".repeat(open);
+    let i = 0;
+    const peek = () => s[i];
+    const toRad = (x) => deg ? x * Math.PI / 180 : x;
+    const fns = {
+      sin: x => { const r = Math.sin(toRad(x)); return Math.abs(r) < 1e-15 ? 0 : r; },
+      cos: x => { const r = Math.cos(toRad(x)); return Math.abs(r) < 1e-15 ? 0 : r; },
+      tan: x => Math.tan(toRad(x)),
+      ln: Math.log, log: Math.log10, sqrt: Math.sqrt
+    };
+    const fact = (n) => {
+      if (n < 0 || n > 170 || !Number.isInteger(n)) return NaN;
+      let r = 1; for (let k = 2; k <= n; k++) r *= k; return r;
+    };
+    function expression(){
+      let left = term();
+      while (peek() === "+" || peek() === "-"){
+        const op = s[i++], right = term();
+        if (right.pct) { const p = left.v * right.v; left = { v: op === "+" ? left.v + p : left.v - p }; }
+        else left = { v: op === "+" ? left.v + right.v : left.v - right.v };
+      }
+      return left;
+    }
+    function term(){
+      let left = power();
+      while (peek() === "*" || peek() === "/"){
+        const op = s[i++], right = power();
+        left = { v: op === "*" ? left.v * right.v : left.v / right.v };
+      }
+      return left;
+    }
+    function power(){
+      const base = unary();
+      if (peek() === "^"){ i++; const ex = power(); return { v: Math.pow(base.v, ex.v) }; }
+      return base;
+    }
+    function unary(){
+      if (peek() === "-"){ i++; const u = unary(); return { v: -u.v }; }
+      if (peek() === "+"){ i++; return unary(); }
+      return postfix();
+    }
+    function postfix(){
+      let p = primary(), pct = false;
+      while (peek() === "%" || peek() === "!"){
+        if (s[i++] === "%"){ p = { v: p.v / 100 }; pct = true; }
+        else { p = { v: fact(p.v) }; pct = false; }
+      }
+      return pct ? { v: p.v, pct: true } : p;
+    }
+    function primary(){
+      const c = peek();
+      if (c === "("){ i++; const r = expression(); if (peek() !== ")") throw 0; i++; return { v: r.v }; }
+      if (/[0-9.]/.test(c || "")){
+        const m = /^\d*\.?\d*(e[+-]?\d+)?/i.exec(s.slice(i));
+        // avoid swallowing constant e as exponent: only accept exponent when digits follow
+        let txt = m[0];
+        if (!/\d/.test(txt)) throw 0;
+        i += txt.length; return { v: parseFloat(txt) };
+      }
+      const w = /^[a-z]+/.exec(s.slice(i));
+      if (w){
+        const name = w[0];
+        if (name === "pi"){ i += 2; return { v: Math.PI }; }
+        if (name === "e"){ i += 1; return { v: Math.E }; }
+        if (fns[name]){
+          i += name.length;
+          if (peek() !== "(") throw 0;
+          i++; const a = expression(); if (peek() !== ")") throw 0; i++;
+          return { v: fns[name](a.v) };
+        }
+      }
+      throw 0;
+    }
+    const out = expression();
+    if (i < s.length) throw 0;
+    return out.v;
+  }
+
+  function fmt(v){
+    if (!isFinite(v) || isNaN(v)) return null;
+    if (v === 0) return "0";
+    const a = Math.abs(v);
+    if (a >= 1e15 || a < 1e-9) return Number(v.toPrecision(9)).toExponential().replace("e+","e");
+    const r = Number(v.toPrecision(12));
+    const [ip, fp] = String(r).split(".");
+    return ip.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (fp ? "." + fp : "");
+  }
+  const plain = (t) => t.replace(/,/g, "");
+
+  /* ---------- UI ---------- */
+  const isOp = (c) => "+−×÷^".includes(c);
+  function render(){
+    exprEl.textContent = expr;
+    $("expr").scrollLeft = 0;
+    if (!expr){ resEl.textContent = "0"; resEl.classList.remove("err"); return; }
+    try {
+      const f = fmt(evaluate(expr));
+      if (f === null) throw 0;
+      resEl.classList.remove("err"); resEl.textContent = f;
+    } catch {
+      // keep showing last good preview while typing; show nothing harsh
+      if (justDone){ resEl.textContent = "Error"; resEl.classList.add("err"); }
+    }
+    fit();
+  }
+  function fit(){
+    resEl.style.fontSize = "";
+    const max = resEl.parentElement.clientWidth - 16;
+    let size = parseFloat(getComputedStyle(resEl).fontSize);
+    while (resEl.scrollWidth > max && size > 24){ size -= 2; resEl.style.fontSize = size + "px"; }
+  }
+
+  function press(k){
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch {}
+    const last = expr.slice(-1);
+    if (k === "AC"){ expr = ""; justDone = false; return render(); }
+    if (k === "⌫"){ expr = expr.replace(/(sin\(|cos\(|tan\(|ln\(|log\(|√\(|Ans)$|.$/u, ""); justDone = false; return render(); }
+    if (k === "="){
+      if (!expr) return;
+      try {
+        const v = evaluate(expr), f = fmt(v);
+        if (f === null) throw 0;
+        history.unshift({ e: expr, r: f }); history = history.slice(0, 50); store.set("calc.history", history);
+        ans = v; expr = plain(f).replace("e","e"); justDone = true; render();
+      } catch { justDone = true; resEl.textContent = "Error"; resEl.classList.add("err"); }
+      return;
+    }
+    if (k === "±"){
+      const m = /(\d+\.?\d*)$/.exec(expr);
+      if (m){
+        const pre = expr.slice(0, m.index);
+        expr = pre.endsWith("(−") ? pre.slice(0, -2) + m[1] : pre + "(−" + m[1];
+      } else if (!expr) expr = "(−";
+      return render();
+    }
+    const digit = /^[0-9.]$/.test(k), constant = k === "π" || k === "e" || k === "Ans";
+    if (justDone){
+      if (digit || constant || k.endsWith("(")) expr = "";   // start fresh
+      justDone = false;
+    }
+    if (k === "%" || k === "!" || k === "^2"){ if (!expr || isOp(expr.slice(-1)) || expr.slice(-1) === "(") return; }
+    else if (isOp(k)){
+      if (!expr){ if (k === "−") expr = "−"; return render(); }
+      if (isOp(last)) expr = expr.slice(0, -1);
+      else if (last === "(" && k !== "−") return;
+    }
+    else if (k === "."){
+      const m = /[\d.]*$/.exec(expr)[0]; if (m.includes(".")) return;
+      if (!m) k = "0.";
+    }
+    else if (digit && (last === ")" || last === "π" || last === "%" )) k = "×" + k;
+    else if ((constant || k.endsWith("(")) && /[\d)%πe!]$/.test(last) && last !== "(") k = "×" + k;
+    expr += k;
+    render();
+  }
+
+  document.querySelectorAll(".k").forEach(b => b.addEventListener("click", () => press(b.dataset.k)));
+
+  document.addEventListener("keydown", (e) => {
+    if ($("hist").classList.contains("open")) { if (e.key === "Escape") closeHist(); return; }
+    const m = { "*":"×", "/":"÷", "-":"−", "+":"+", "^":"^", "%":"%", "(":"(", ")":")", ".":".", ",":".", "!":"!" };
+    if (/^[0-9]$/.test(e.key)) press(e.key);
+    else if (m[e.key]) { e.preventDefault(); press(m[e.key]); }
+    else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); press("="); }
+    else if (e.key === "Backspace") press("⌫");
+    else if (e.key === "Escape" || e.key === "Delete") press("AC");
+  });
+
+  /* ---------- scientific / angle ---------- */
+  function setSci(on){
+    app.classList.toggle("sci-on", on); $("sciBtn").setAttribute("aria-pressed", on); $("degBtn").hidden = !on;
+    store.set("calc.sci", on); fit();
+  }
+  $("sciBtn").onclick = () => setSci(!app.classList.contains("sci-on"));
+  const setDeg = () => { $("degBtn").textContent = deg ? "DEG" : "RAD"; store.set("calc.deg", deg); };
+  $("degBtn").onclick = () => { deg = !deg; setDeg(); render(); };
+  setDeg(); setSci(sciOn);
+
+  /* ---------- theme ---------- */
+  function applyTheme(){
+    if (theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+  }
+  applyTheme();
+
+  /* ---------- history ---------- */
+  function drawHist(){
+    const list = $("list"); list.textContent = "";
+    if (!history.length){ const d = document.createElement("div"); d.className = "empty"; d.textContent = "No calculations yet. Results you finish with = appear here."; list.appendChild(d); return; }
+    history.forEach(h => {
+      const b = document.createElement("button"); b.className = "item";
+      const s = document.createElement("small"); s.textContent = h.e;
+      const r = document.createElement("b"); r.textContent = h.r;
+      b.append(s, r);
+      b.onclick = () => { expr = plain(h.r); justDone = true; render(); closeHist(); };
+      list.appendChild(b);
+    });
+  }
+  function openHist(){ drawHist(); $("hist").classList.add("open"); }
+  function closeHist(){ $("hist").classList.remove("open"); }
+  $("histBtn").onclick = openHist; $("closeHist").onclick = closeHist;
+  $("clearHist").onclick = () => { history = []; store.set("calc.history", history); drawHist(); };
+  $("hist").addEventListener("click", (e) => { if (e.target === $("hist")) closeHist(); });
+
+  window.__calc = { set:(e)=>{ expr=e; justDone=false; render(); }, press, applyTheme:(t)=>{ theme=t; store.set("calc.theme", t); applyTheme(); } };
+  window.addEventListener("resize", fit);
+  render();
+
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")){
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+})();
+</script>
+<script src="tools.js"></script>
+</body>
+</html>
